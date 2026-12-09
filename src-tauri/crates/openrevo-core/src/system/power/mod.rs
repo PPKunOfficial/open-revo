@@ -2,8 +2,16 @@ pub mod arbiter;
 pub mod ec_mode;
 pub mod fan_table;
 pub mod oem_sync;
+#[cfg(windows)]
+pub mod ppm;
+#[cfg(not(windows))]
+#[path = "ppm_linux.rs"]
 pub mod ppm;
 pub mod presets;
+#[cfg(windows)]
+pub mod status;
+#[cfg(not(windows))]
+#[path = "status_linux.rs"]
 pub mod status;
 
 pub use arbiter::{PowerArbiter, PowerIntentSource};
@@ -53,6 +61,7 @@ pub const GUID_TURBO_PERF: GUID = GUID {
     data4: [0x87, 0x37, 0x46, 0x34, 0x5c, 0x09, 0xc2, 0x38],
 };
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
     fn LoadLibraryA(lp_lib_filename: *const u8) -> *mut std::ffi::c_void;
@@ -61,6 +70,7 @@ extern "system" {
 
 type FnPowerSetActiveOverlayScheme = unsafe extern "system" fn(*const GUID) -> u32;
 
+#[cfg(windows)]
 fn set_active_overlay_scheme(guid_ptr: *const GUID) -> u32 {
     unsafe {
         let dll_name = b"powrprof.dll\0";
@@ -76,6 +86,12 @@ fn set_active_overlay_scheme(guid_ptr: *const GUID) -> u32 {
         let func: FnPowerSetActiveOverlayScheme = std::mem::transmute(p_func);
         func(guid_ptr)
     }
+}
+
+/// Linux has no PowerSetActiveOverlayScheme; the EC power mode is authoritative.
+#[cfg(not(windows))]
+fn set_active_overlay_scheme(_guid_ptr: *const GUID) -> u32 {
+    0
 }
 
 #[repr(C)]
@@ -99,6 +115,7 @@ type FnCallNtPowerInformation = unsafe extern "system" fn(
 
 /// Query live CPU frequency and limits across cores (zero overhead, in-memory kernel query).
 /// Returns (current_mhz, max_mhz, mhz_limit) for core 0.
+#[cfg(windows)]
 pub fn get_cpu_frequency_info() -> Option<(u32, u32, u32)> {
     unsafe {
         let dll_name = b"powrprof.dll\0";
@@ -125,6 +142,22 @@ pub fn get_cpu_frequency_info() -> Option<(u32, u32, u32)> {
 }
 
 static POWER_MODE_LOCK: std::sync::Mutex<Option<(u8, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+/// Linux: read cpufreq sysfs (kHz) for core 0.
+#[cfg(not(windows))]
+pub fn get_cpu_frequency_info() -> Option<(u32, u32, u32)> {
+    let read_khz = |name: &str| -> Option<u32> {
+        std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu0/cpufreq/{name}"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .map(|khz| khz / 1000)
+    };
+
+    let cur = read_khz("scaling_cur_freq")?;
+    let max = read_khz("cpuinfo_max_freq").or_else(|| read_khz("scaling_max_freq"))?;
+    let limit = read_khz("scaling_max_freq").unwrap_or(max);
+    Some((cur, max, limit))
+}
 
 /// Apply full-stack performance release mode across Windows Power Overlay, Power Plan, and Motherboard EC
 pub fn apply_full_power_mode(ui_mode: u8) {

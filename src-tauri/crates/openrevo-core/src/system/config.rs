@@ -599,9 +599,14 @@ fn resolve_config_dir() -> PathBuf {
         }
     }
 
-    // 4. Level 4: Standard Default (%APPDATA%\OpenRevo)
+    // 4. Level 4: Standard Default (%APPDATA%\OpenRevo on Windows,
+    //    XDG_CONFIG_HOME/OpenRevo or ~/.config/OpenRevo on Linux)
     if let Ok(app_data) = std::env::var("APPDATA") {
         PathBuf::from(app_data).join("OpenRevo")
+    } else if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        PathBuf::from(xdg).join("OpenRevo")
+    } else if let Ok(home) = std::env::var("HOME") {
+        PathBuf::from(home).join(".config").join("OpenRevo")
     } else {
         PathBuf::from(".")
     }

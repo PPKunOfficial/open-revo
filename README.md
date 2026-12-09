@@ -217,6 +217,25 @@ pnpm tauri build
 
 ---
 
+## 🐧 Linux 预览版（社区适配）
+
+OpenRevo 现已包含 Linux 平台层：`openrevo-core` 可跨平台编译，EC 访问通过
+`\_SB.INOU.ECRR/ECRW` + 特权守护进程 `openrevo-ec-daemon` 完成，UI 始终以普通用户运行。
+
+当前已在 **MECHREVO JIAOLONG X6DR55xx-B2（Ryzen 7 8840HX + RTX 5060 Laptop）** 上实测：
+主界面、机型识别、CPU/GPU 温度、风扇 RPM、电池状态、亮度、屏幕刷新率与系统托盘可用。
+
+- 完整构建/安装说明与功能矩阵：[docs/LINUX.md](docs/LINUX.md)
+- 快速安装（先构建 release 二进制）：
+  ```bash
+  sudo ./packaging/linux/build_acpi_call.sh
+  sudo ./packaging/linux/install.sh
+  open-revo
+  ```
+- 键盘 RGB、BLE 水冷、OSD 窗口、全局快捷键、设备开关等仍在第二阶段适配中。
+
+---
+
 ## 📜 开源协议
 
 本项目采用 **[GNU General Public License v3.0 (GPLv3)](LICENSE)** 强互惠协议开源。

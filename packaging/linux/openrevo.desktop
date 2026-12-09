@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenRevo
+Comment=Lightweight hardware control center for Mechrevo laptops
+Exec=open-revo
+Icon=openrevo
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true

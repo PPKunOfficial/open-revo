@@ -1,9 +1,19 @@
+#[cfg(windows)]
 use windows::core::GUID;
+#[cfg(windows)]
 use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothLEDevice};
 
+#[cfg(windows)]
 const NUS_SERVICE_UUID: GUID = GUID::from_u128(0x6e400001_b5a3_f393_e0a9_e50e24dcca9e);
+#[cfg(windows)]
 const WATER_COOLER_MAC: u64 = 0xcacbc3029718;
 
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("ble_probe is a Windows-only diagnostic tool");
+}
+
+#[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== OpenRevo Native BLE Water Cooler Probe ===");
     println!("Resolving device CA:CB:C3:02:97:18...");

@@ -43,6 +43,12 @@ coverage/
 src-tauri/gen/schemas/
 vite.config.ts.timestamp-*.mjs
 
+# Runtime data produced when launching from the source tree
+src-tauri/config.json
+src-tauri/models.json
+src-tauri/profiles/
+src-tauri/data/
+
 # Private & Reverse Engineering Assets Boundary
 decompiled/
 probe_scripts/

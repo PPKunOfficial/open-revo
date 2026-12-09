@@ -118,6 +118,7 @@ struct NativeHardwareProbeResult {
     oc_switch: String,
 }
 
+#[cfg(windows)]
 fn get_reg_sz(subkey: &str, val_name: &str) -> Option<String> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Registry::{
@@ -154,6 +155,23 @@ fn get_reg_sz(subkey: &str, val_name: &str) -> Option<String> {
     None
 }
 
+#[cfg(not(windows))]
+fn get_reg_sz(_subkey: &str, _val_name: &str) -> Option<String> {
+    None
+}
+
+#[cfg(not(windows))]
+fn linux_os_caption() -> String {
+    std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|raw| {
+            raw.lines()
+                .find(|l| l.starts_with("PRETTY_NAME="))
+                .map(|l| l.trim_start_matches("PRETTY_NAME=").trim_matches('"').to_string())
+        })
+        .unwrap_or_else(|| "Linux".to_string())
+}
+
 fn query_native_probe() -> NativeHardwareProbeResult {
     // 1. Motherboard & BIOS Information
     let board_model = get_reg_sz("HARDWARE\\DESCRIPTION\\System\\BIOS", "BaseBoardProduct")
@@ -162,6 +180,22 @@ fn query_native_probe() -> NativeHardwareProbeResult {
         .unwrap_or_else(|| "Unknown".to_string());
     let bios_version = get_reg_sz("HARDWARE\\DESCRIPTION\\System\\BIOS", "BIOSVersion")
         .unwrap_or_else(|| "Unknown".to_string());
+
+    #[cfg(not(windows))]
+    let (board_model, system_product, bios_version) = {
+        let read = |name: &str| {
+            std::fs::read_to_string(format!("/sys/class/dmi/id/{name}"))
+                .map(|s| s.trim().to_string())
+                .ok()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Unknown".to_string())
+        };
+        (
+            read("board_name"),
+            read("product_name"),
+            read("bios_version"),
+        )
+    };
 
     // 2. CPU Architecture & Specification
     let (cpu_name, is_amd) = crate::driver::uefi_nvram::get_cpu_info();
@@ -187,8 +221,12 @@ fn query_native_probe() -> NativeHardwareProbeResult {
         os_prod
     };
 
+    #[cfg(not(windows))]
+    let os_caption = linux_os_caption();
+
     // 4. Video Controller Devices (Dynamic PnP Enumeration)
     let mut gpus = Vec::new();
+    #[cfg(windows)]
     unsafe {
         use windows::core::{PCWSTR, PWSTR};
         use windows::Win32::System::Registry::{
@@ -253,6 +291,35 @@ fn query_native_probe() -> NativeHardwareProbeResult {
                 index += 1;
             }
             let _ = RegCloseKey(h_base);
+        }
+    }
+
+    // Linux: enumerate PCI display controllers from sysfs
+    #[cfg(not(windows))]
+    {
+        if let Ok(entries) = std::fs::read_dir("/sys/bus/pci/devices") {
+            for entry in entries.flatten() {
+                let vendor = std::fs::read_to_string(entry.path().join("vendor"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                let class = std::fs::read_to_string(entry.path().join("class"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                if !class.starts_with("0x03") {
+                    continue;
+                }
+                let name = match vendor.as_str() {
+                    "0x10de" => "NVIDIA Corporation Discrete GPU",
+                    "0x1002" => "AMD Radeon Graphics",
+                    "0x8086" => "Intel Graphics",
+                    _ => "PCI Display Controller",
+                };
+                if !gpus.iter().any(|g| g == name) {
+                    gpus.push(name.to_string());
+                }
+            }
         }
     }
 

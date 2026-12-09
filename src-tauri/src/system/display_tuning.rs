@@ -5,9 +5,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC, HDC};
 
+#[cfg(windows)]
 #[link(name = "gdi32")]
 extern "system" {
     fn SetDeviceGammaRamp(hdc: HDC, lp_ramp: *const std::ffi::c_void) -> windows::Win32::Foundation::BOOL;
@@ -107,8 +110,11 @@ struct MagColorEffect {
     transform: [f32; 25],
 }
 
+#[cfg(windows)]
 type MagInitFn = unsafe extern "system" fn() -> windows::Win32::Foundation::BOOL;
+#[cfg(windows)]
 type MagUninitFn = unsafe extern "system" fn() -> windows::Win32::Foundation::BOOL;
+#[cfg(windows)]
 type MagSetEffectFn = unsafe extern "system" fn(*const MagColorEffect) -> windows::Win32::Foundation::BOOL;
 
 static MAG_INITIALIZED: AtomicBool = AtomicBool::new(false);
@@ -198,6 +204,7 @@ pub fn apply_gamma_ramp(preset: &DisplayColorPreset) {
         ramp.blue[i] = calc_channel(final_b);
     }
 
+    #[cfg(windows)]
     unsafe {
         let hdc: HDC = GetDC(HWND::default());
         if !hdc.0.is_null() {
@@ -208,6 +215,7 @@ pub fn apply_gamma_ramp(preset: &DisplayColorPreset) {
 }
 
 /// Apply full 5x5 color transform matrix via Magnification.dll (DWM GPU compositor)
+#[cfg(windows)]
 pub fn apply_color_matrix(preset: &DisplayColorPreset) -> Result<(), String> {
     let lib = get_mag_lib().ok_or_else(|| "Failed to load Magnification.dll".to_string())?;
 
@@ -276,6 +284,11 @@ pub fn apply_color_matrix(preset: &DisplayColorPreset) -> Result<(), String> {
 }
 
 /// Reset display tuning completely back to 100% linear default
+#[cfg(not(windows))]
+pub fn apply_color_matrix(_preset: &DisplayColorPreset) -> Result<(), String> {
+    Err("Hardware color matrix is not implemented on Linux yet".to_string())
+}
+
 pub fn reset_display_tuning_to_default() {
     let _lock = ENGINE_LOCK.lock();
     // 1. Restore linear identity Gamma Ramp
@@ -290,6 +303,7 @@ pub fn reset_display_tuning_to_default() {
         linear_ramp.green[i] = val;
         linear_ramp.blue[i] = val;
     }
+    #[cfg(windows)]
     unsafe {
         let hdc = GetDC(HWND::default());
         if !hdc.0.is_null() {
@@ -308,6 +322,7 @@ pub fn reset_display_tuning_to_default() {
     identity.transform[18] = 1.0;
     identity.transform[24] = 1.0;
 
+    #[cfg(windows)]
     if let Some(lib) = get_mag_lib() {
         unsafe {
             if let Ok(set_effect) = lib.get::<MagSetEffectFn>(b"MagSetFullscreenColorEffect\0") {

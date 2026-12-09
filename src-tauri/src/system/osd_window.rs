@@ -152,6 +152,7 @@ pub fn present_osd_window(app: &AppHandle) {
         }
         let _ = win.set_ignore_cursor_events(true);
     } else {
+        #[cfg(windows)]
         crate::system::webview_orchestrator::WebviewOrchestrator::global().enqueue_osd();
     }
 }
@@ -173,6 +174,12 @@ pub fn dismiss_osd_window(app: &AppHandle) {
 /// Pre-wakes and presents the OSD window natively in the topmost Z-order layer if OSD is enabled.
 /// This completely bypasses Chromium background tab/renderer throttling and guarantees 0ms display.
 pub fn wake_osd_if_enabled(app: &AppHandle) {
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        return;
+    }
+    #[allow(unreachable_code)]
     let cfg = crate::system::config::load_config();
     if cfg.osd_enabled {
         present_osd_window(app);

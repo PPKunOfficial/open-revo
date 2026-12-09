@@ -1,3 +1,4 @@
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::atomic::{AtomicI8, AtomicI32, AtomicU32, AtomicU64, Ordering};
@@ -6,7 +7,23 @@ use std::thread;
 use std::time::Duration;
 use parking_lot::{Mutex, RwLock};
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+/// Platform helper: hide the console window on Windows, no-op elsewhere.
+trait NoWindowExt {
+    fn no_window(&mut self) -> &mut Self;
+}
+
+impl NoWindowExt for Command {
+    fn no_window(&mut self) -> &mut Self {
+        #[cfg(windows)]
+        {
+            self.creation_flags(CREATE_NO_WINDOW);
+        }
+        self
+    }
+}
 
 /// Fast atomic cache for NVIDIA discrete GPU presence:
 /// -1 = unprobed, 0 = no NVIDIA dGPU (pure iGPU / AMD / Intel Arc), 1 = NVIDIA dGPU present
@@ -34,8 +51,33 @@ pub fn is_nvidia_dgpu_available() -> bool {
     }
     #[cfg(not(windows))]
     {
-        false
+        let is_nv = probe_nvidia_presence_pci();
+        HAS_NVIDIA_DGPU.store(if is_nv { 1 } else { 0 }, Ordering::SeqCst);
+        if !is_nv {
+            crate::log_info!(
+                "GPU_BRIDGE",
+                "Non-NVIDIA or pure iGPU laptop: permanently disabled nvidia-smi process queries and poller"
+            );
+        }
+        is_nv
     }
+}
+
+#[cfg(not(windows))]
+fn probe_nvidia_presence_pci() -> bool {
+    let Ok(entries) = std::fs::read_dir("/sys/bus/pci/devices") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let vendor = std::fs::read_to_string(entry.path().join("vendor")).unwrap_or_default();
+        let class = std::fs::read_to_string(entry.path().join("class")).unwrap_or_default();
+        if vendor.trim().eq_ignore_ascii_case("0x10de")
+            && class.trim().to_ascii_lowercase().starts_with("0x03")
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Canonical Hardware Truth: Determines whether a GPU adapter name / driver description
@@ -378,7 +420,7 @@ pub fn detect_discrete_gpu() -> Option<(String, u64)> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let out = Command::new("nvidia-smi")
-                .creation_flags(CREATE_NO_WINDOW)
+                .no_window()
                 .args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
                 .output();
             let _ = tx.send(out);
@@ -599,7 +641,7 @@ fn detect_initial_gpu() -> (String, u64, u16, u16) {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let output = Command::new("nvidia-smi")
-            .creation_flags(CREATE_NO_WINDOW)
+            .no_window()
             .args([
                 "--query-gpu=name,memory.total,power.default_limit,power.max_limit",
                 "--format=csv,noheader,nounits",
@@ -710,7 +752,7 @@ impl GpuBridge {
 
                 // Execute nvidia-smi with CREATE_NO_WINDOW for real-time telemetry
                 let output = Command::new("nvidia-smi")
-                    .creation_flags(CREATE_NO_WINDOW)
+                    .no_window()
                     .args([
                         "--query-gpu=name,clocks.current.graphics,clocks.current.memory,temperature.gpu,utilization.gpu,memory.total,memory.used,power.draw",
                         "--format=csv,noheader,nounits",
@@ -866,12 +908,12 @@ fn find_nvidia_smi_command() -> Command {
     for p in standard_paths {
         if std::path::Path::new(p).exists() {
             let mut cmd = Command::new(p);
-            cmd.creation_flags(CREATE_NO_WINDOW);
+            cmd.no_window();
             return cmd;
         }
     }
     let mut cmd = Command::new("nvidia-smi");
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.no_window();
     cmd
 }
 

@@ -10,6 +10,9 @@ pub mod updater;
 
 pub use openrevo_core;
 
+#[cfg(not(windows))]
+pub use openrevo_core::{log_debug, log_error, log_info, log_warn};
+
 use crate::driver::ec_bridge::{EcBridge, SharedEcBridge};
 use crate::driver::gpu_bridge::SharedGpuBridge;
 
@@ -365,6 +368,7 @@ pub fn run() {
         .setup(move |app| {
             openrevo_core::set_global_event_sink(Arc::new(TauriEventSink::new(app.handle().clone())));
             crate::system::boot_trace::boot_log("SETUP", "Tauri setup closure entered");
+            #[cfg(windows)]
             crate::system::actuator::UnifiedPowerActuator::global().bind_app_handle(app.handle().clone());
             crate::system::webview_orchestrator::WebviewOrchestrator::global().bind_app_handle(app.handle().clone());
 
@@ -383,16 +387,19 @@ pub fn run() {
             });
 
             // Step 6.3: Enqueue OSD overlay window into WebviewOrchestrator (active only after main window confirms ready)
+            #[cfg(windows)]
             crate::system::boot_trace::boot_scope("Step 6.3: OSD Orchestrator Enqueue", || {
                 crate::system::osd_window::init_osd_window(&app.handle());
             });
 
             // Step 6.4: Start dedicated Windows power event watcher (Sleep, Hibernate, Lid Close, Shutdown)
+            #[cfg(windows)]
             crate::system::boot_trace::boot_scope("Step 6.4: Power Listener", || {
                 crate::system::power_listener::init_power_event_watcher(ec_for_power_listener);
             });
 
             // Step 6.5: Start dedicated WMI ACPI event watcher for physical Q-Key mode switch and Fan Boost
+            #[cfg(windows)]
             crate::system::boot_trace::boot_scope("Step 6.5: WMI ACPI Listener", || {
                 if crate::hal::platform_probe::is_ultrabook() || !crate::hal::platform_probe::has_acpi_physical_key_events() {
                     crate::system::boot_trace::boot_log("LISTENER_BYPASS", "Ultrabook detected: AcpiTest_EventULong companion listener bypassed.");
@@ -402,11 +409,13 @@ pub fn run() {
             });
 
             // Step 6.6: Start dedicated Precision Touchpad registry listener for hardware Fn+F5 sync
+            #[cfg(windows)]
             crate::system::boot_trace::boot_scope("Step 6.6: Touchpad Listener", || {
                 crate::system::device_switches::start_touchpad_listener(app.handle().clone());
             });
 
             // Step 6.7: Start dedicated background watcher for external Bluetooth, Wi-Fi, and Camera state changes
+            #[cfg(windows)]
             crate::system::boot_trace::boot_scope("Step 6.7: Hardware State Watcher", || {
                 crate::system::device_switches::start_hardware_state_watcher(app.handle().clone(), ec_for_watcher);
             });
@@ -414,6 +423,7 @@ pub fn run() {
             // Step 6.8: Initialize display tuning engine
             crate::system::boot_trace::boot_scope("Step 6.8: Display Tuning", || {
                 crate::system::display_tuning::init_display_tuning();
+                #[cfg(windows)]
                 crate::system::color_calibration::init_color_calibration();
             });
 

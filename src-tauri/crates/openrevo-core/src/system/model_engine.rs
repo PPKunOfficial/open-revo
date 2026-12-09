@@ -163,7 +163,8 @@ pub fn sanitize_alias(alias: &str) -> String {
     trimmed.chars().take(30).collect::<String>()
 }
 
-/// Retrieve the full BIOS product device name from Windows Registry
+/// Retrieve the full BIOS product device name.
+/// Windows reads the registry; Linux reads DMI sysfs.
 pub fn get_device_full_name() -> String {
     #[cfg(windows)]
     unsafe {
@@ -222,7 +223,42 @@ pub fn get_device_full_name() -> String {
             };
         }
     }
+    #[cfg(not(windows))]
+    {
+        return linux_device_full_name();
+    }
     "MECHREVO Gaming Laptop".to_string()
+}
+
+#[cfg(not(windows))]
+fn dmi_read(name: &str) -> Option<String> {
+    std::fs::read_to_string(format!("/sys/class/dmi/id/{name}"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != "Standard")
+}
+
+#[cfg(not(windows))]
+fn linux_device_full_name() -> String {
+    let sys_product = dmi_read("product_name");
+    let baseboard = dmi_read("board_name");
+
+    match (sys_product, baseboard) {
+        (Some(sys), Some(bb)) => {
+            let s_low = sys.to_lowercase();
+            let b_low = bb.to_lowercase();
+            if s_low == b_low || b_low.contains(&s_low) {
+                bb
+            } else if s_low.contains(&b_low) {
+                sys
+            } else {
+                format!("{} {}", sys, bb)
+            }
+        }
+        (Some(sys), None) => sys,
+        (None, Some(bb)) => bb,
+        (None, None) => "MECHREVO Gaming Laptop".to_string(),
+    }
 }
 
 pub const KNOWN_BRANDS: &[&str] = &[
@@ -1092,6 +1128,10 @@ fn get_baseboard_product() -> Option<String> {
                 return res;
             }
         }
+    }
+    #[cfg(not(windows))]
+    {
+        return dmi_read("board_name");
     }
     None
 }

@@ -6,6 +6,7 @@ pub use crate::hal::vault::ec::*;
 pub use crate::hal::vault::mask::*;
 
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
     fn GetLastError() -> u32;
@@ -47,7 +48,8 @@ static DRIVER_PROBED: AtomicBool = AtomicBool::new(false);
 static DRIVER_AVAILABLE: AtomicBool = AtomicBool::new(false);
 
 /// Probes whether \\.\ACPIDriver can be opened right now (< 0.1ms).
-pub fn probe_acpi_driver_available() -> bool {
+#[cfg(windows)]
+fn probe_acpi_driver_available_impl() -> bool {
     unsafe {
         let name = crate::hal::vault::driver::get_driver_path_null_terminated();
         let h = CreateFileA(
@@ -63,6 +65,22 @@ pub fn probe_acpi_driver_available() -> bool {
         if ok {
             CloseHandle(h as *mut _);
         }
+        DRIVER_AVAILABLE.store(ok, Ordering::Release);
+        DRIVER_PROBED.store(true, Ordering::Release);
+        ok
+    }
+}
+
+/// Cross-platform probe entry point.
+/// On Windows this opens the ACPIDriver device; on Linux it checks the EC daemon.
+pub fn probe_acpi_driver_available() -> bool {
+    #[cfg(windows)]
+    {
+        probe_acpi_driver_available_impl()
+    }
+    #[cfg(not(windows))]
+    {
+        let ok = crate::driver::ec_ipc::ping();
         DRIVER_AVAILABLE.store(ok, Ordering::Release);
         DRIVER_PROBED.store(true, Ordering::Release);
         ok
@@ -85,7 +103,8 @@ pub fn mark_driver_rechecked() -> bool {
 }
 
 /// Direct Win32 IOCTL call to \\.\ACPIDriver for single EC register read (with AcpiTest_MULong WMI fallback)
-pub fn raw_driver_read_ec(addr: u16) -> Option<u8> {
+#[cfg(windows)]
+fn raw_driver_read_ec_impl(addr: u16) -> Option<u8> {
     if is_acpi_driver_available() {
         unsafe {
             let name = crate::hal::vault::driver::get_driver_path_null_terminated();
@@ -140,8 +159,22 @@ pub fn raw_driver_read_ec(addr: u16) -> Option<u8> {
     None
 }
 
+/// Cross-platform single EC register read.
+/// On Linux this is served by the privileged openrevo EC daemon.
+pub fn raw_driver_read_ec(addr: u16) -> Option<u8> {
+    #[cfg(windows)]
+    {
+        raw_driver_read_ec_impl(addr)
+    }
+    #[cfg(not(windows))]
+    {
+        crate::driver::ec_ipc::read(addr)
+    }
+}
+
 /// Direct Win32 IOCTL call to \\.\ACPIDriver for single EC register write (with AcpiTest_MULong WMI fallback)
-pub fn raw_driver_write_ec(addr: u16, val: u8) -> bool {
+#[cfg(windows)]
+fn raw_driver_write_ec_impl(addr: u16, val: u8) -> bool {
     if is_acpi_driver_available() {
         unsafe {
             let name = crate::hal::vault::driver::get_driver_path_null_terminated();
@@ -192,8 +225,22 @@ pub fn raw_driver_write_ec(addr: u16, val: u8) -> bool {
     false
 }
 
+/// Cross-platform single EC register write.
+/// On Linux this is served by the privileged openrevo EC daemon.
+pub fn raw_driver_write_ec(addr: u16, val: u8) -> bool {
+    #[cfg(windows)]
+    {
+        raw_driver_write_ec_impl(addr, val)
+    }
+    #[cfg(not(windows))]
+    {
+        crate::driver::ec_ipc::write(addr, val)
+    }
+}
+
 /// Direct Win32 IOCTL batch read from \\.\ACPIDriver (with AcpiTest_MULong fallback)
-pub fn raw_driver_batch_read_ec(addrs: &[u16]) -> Option<Vec<u8>> {
+#[cfg(windows)]
+fn raw_driver_batch_read_ec_impl(addrs: &[u16]) -> Option<Vec<u8>> {
     if is_acpi_driver_available() {
         unsafe {
             let name = crate::hal::vault::driver::get_driver_path_null_terminated();
@@ -246,8 +293,21 @@ pub fn raw_driver_batch_read_ec(addrs: &[u16]) -> Option<Vec<u8>> {
     None
 }
 
+/// Cross-platform batch EC read.
+pub fn raw_driver_batch_read_ec(addrs: &[u16]) -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        raw_driver_batch_read_ec_impl(addrs)
+    }
+    #[cfg(not(windows))]
+    {
+        crate::driver::ec_ipc::read_many(addrs)
+    }
+}
+
 /// Direct Win32 IOCTL batch write to \\.\ACPIDriver (with AcpiTest_MULong fallback)
-pub fn raw_driver_batch_write_ec(entries: &[(u16, u8)]) -> bool {
+#[cfg(windows)]
+fn raw_driver_batch_write_ec_impl(entries: &[(u16, u8)]) -> bool {
     if is_acpi_driver_available() {
         unsafe {
             let name = crate::hal::vault::driver::get_driver_path_null_terminated();
@@ -298,6 +358,19 @@ pub fn raw_driver_batch_write_ec(entries: &[(u16, u8)]) -> bool {
     }
 
     false
+}
+
+
+/// Cross-platform batch EC write.
+pub fn raw_driver_batch_write_ec(entries: &[(u16, u8)]) -> bool {
+    #[cfg(windows)]
+    {
+        raw_driver_batch_write_ec_impl(entries)
+    }
+    #[cfg(not(windows))]
+    {
+        crate::driver::ec_ipc::write_many(entries)
+    }
 }
 
 
@@ -417,6 +490,15 @@ pub fn is_legacy_dual_mode_ec() -> bool {
     static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CACHE.get_or_init(|| {
         let (res, reason) = (|| {
+            // Linux has no Windows UEFI NVRAM API; use the modern EC path.
+            #[cfg(not(windows))]
+            {
+                return (
+                    false,
+                    "Linux: NVRAM generation detection is not applicable; using modern EC architecture",
+                );
+            }
+
             // Signal 0: NVRAM Ground Truth - Modern platforms respond with UniWillVariable or OemMagicVariable (size >= 80)!
             if let Ok(nv) = crate::driver::uefi_nvram::read_active_nvram() {
                 if nv.bytes_read >= 80 {

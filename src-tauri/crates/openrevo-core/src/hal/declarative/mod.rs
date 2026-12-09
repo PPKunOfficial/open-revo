@@ -1,10 +1,13 @@
 // OpenRevo Declarative Driver Architecture Module
 // Manages JSON-driven model discovery, manifest compilation, and dynamic hardware dispatch.
 
+#[cfg(windows)]
 pub mod driver;
 pub mod model_manifest;
+#[cfg(windows)]
 pub mod wmi_mailbox;
 
+#[cfg(windows)]
 pub use driver::DeclarativeHardwareDriver;
 pub use model_manifest::ModelManifest;
 
@@ -173,6 +176,7 @@ fn load_matched_manifest_internal() -> Option<ModelManifest> {
 }
 
 /// Helper to invoke a raw buffer command on the active declarative driver's mailbox
+#[cfg(windows)]
 pub fn invoke_raw_mailbox(in_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let manifest = load_matched_manifest()
         .ok_or_else(|| "No matched declarative model manifest found".to_string())?;
@@ -199,4 +203,10 @@ pub fn invoke_raw_mailbox(in_bytes: &[u8]) -> Result<Vec<u8>, String> {
         channel.3.in_size,
         channel.3.out_size,
     )
+}
+
+/// The Windows WMI mailbox channel is not available on Linux.
+#[cfg(not(windows))]
+pub fn invoke_raw_mailbox(_in_bytes: &[u8]) -> Result<Vec<u8>, String> {
+    Err("WMI mailbox is not available on Linux; use the EC daemon instead".to_string())
 }

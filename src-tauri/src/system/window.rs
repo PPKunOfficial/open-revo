@@ -424,9 +424,12 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
                         }
 
                         // 7. Win32 HWND resolution
+                        #[cfg(windows)]
                         let win_hwnd = win.app_handle().get_webview_window(win.label())
                             .and_then(|w| w.hwnd().ok())
                             .map(|h| h.0 as isize);
+                        #[cfg(not(windows))]
+                        let win_hwnd: Option<isize> = None;
 
                         // 8. Win32 foreground check: If foreground window belongs to current process, cancel collapse
                         if is_foreground_belonging_to_current_app(win_hwnd) {

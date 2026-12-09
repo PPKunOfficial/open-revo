@@ -267,6 +267,7 @@ pub async fn get_miniled_support() -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
+#[cfg(windows)]
 fn read_oem_miniled_registry() -> Option<bool> {
     unsafe {
         use windows::Win32::System::Registry::{
@@ -304,6 +305,7 @@ fn read_oem_miniled_registry() -> Option<bool> {
     None
 }
 
+#[cfg(windows)]
 fn write_oem_miniled_registry(enabled: bool) {
     unsafe {
         use windows::Win32::System::Registry::{
@@ -337,6 +339,7 @@ fn write_oem_miniled_registry(enabled: bool) {
     }
 }
 
+#[cfg(windows)]
 fn execute_miniled_cmd_fallback(cmd: u64) -> bool {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
@@ -359,6 +362,19 @@ fn execute_miniled_cmd_fallback(cmd: u64) -> bool {
             false
         }
     }
+}
+
+#[cfg(not(windows))]
+fn read_oem_miniled_registry() -> Option<bool> {
+    None
+}
+
+#[cfg(not(windows))]
+fn write_oem_miniled_registry(_enabled: bool) {}
+
+#[cfg(not(windows))]
+fn execute_miniled_cmd_fallback(_cmd: u64) -> bool {
+    false
 }
 
 #[tauri::command]

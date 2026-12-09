@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenRevo EC bridge (Linux)
+Documentation=https://github.com/faintonce/open-revo
+After=systemd-modules-load.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/openrevo-ec-daemon
+Environment=OPENREVO_EC_SOCKET=/run/openrevo/ec.sock
+Environment=OPENREVO_ACPI_CALL_KO=/usr/local/lib/openrevo/acpi_call.ko
+RuntimeDirectory=openrevo
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

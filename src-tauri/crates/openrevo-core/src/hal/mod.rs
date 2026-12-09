@@ -8,10 +8,11 @@ pub mod platform_probe;
 pub mod traits;
 pub mod vault;
 
-pub use declarative::DeclarativeHardwareDriver;
 pub use driver_impl::MechrevoHALImpl;
 pub use mock::MockHAL;
 pub use traits::*;
+#[cfg(windows)]
+pub use declarative::DeclarativeHardwareDriver;
 
 use std::sync::OnceLock;
 
@@ -22,6 +23,7 @@ pub fn get_hardware_driver() -> &'static dyn HardwareDriver {
     DRIVER_INSTANCE
         .get_or_init(|| {
             // 1. Try declarative model driver first (e.g. Xingyao 14, thin & lights, external plugin drivers)
+            #[cfg(windows)]
             if let Some(manifest) = declarative::load_matched_manifest() {
                 crate::log_info!(
                     "HAL",

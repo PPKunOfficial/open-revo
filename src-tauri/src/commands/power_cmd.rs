@@ -27,6 +27,7 @@ pub struct PowerSettingsInfo {
 
 pub use crate::system::power::ppm::WindowsPowerScheme;
 
+#[cfg(windows)]
 #[repr(C)]
 struct SYSTEM_POWER_STATUS {
     ac_line_status: u8,
@@ -37,10 +38,17 @@ struct SYSTEM_POWER_STATUS {
     battery_full_life_time: u32,
 }
 
+#[cfg(windows)]
 extern "system" {
     fn GetSystemPowerStatus(lpSystemPowerStatus: *mut SYSTEM_POWER_STATUS) -> i32;
 }
 
+#[cfg(not(windows))]
+pub fn get_live_power_status() -> (u8, bool, bool) {
+    crate::system::power::status::get_live_power_status()
+}
+
+#[cfg(windows)]
 pub fn get_live_power_status() -> (u8, bool, bool) {
     let mut status = SYSTEM_POWER_STATUS {
         ac_line_status: 1,

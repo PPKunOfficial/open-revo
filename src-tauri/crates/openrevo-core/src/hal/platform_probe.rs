@@ -15,6 +15,8 @@ pub enum PlatformChannelKind {
     Ip3Wmi,
     /// Driverless WMI Laptops (Bitland/Baolongda MRID6, etc.)
     DriverlessWmi,
+    /// Linux Uniwill/INOU firmware EC transport (`\_SB.INOU.ECRR/ECRW`)
+    LinuxInouEcrr,
     /// Fallback / Virtual / Mock Environment
     Unknown,
 }
@@ -119,15 +121,29 @@ pub fn get_platform_channel() -> PlatformChannelKind {
             }
         }
 
+        #[cfg(not(windows))]
+        {
+            // Linux: the privileged EC daemon owns \_SB.INOU.ECRR/ECRW.
+            if crate::driver::ec_ipc::ping() || std::path::Path::new("/proc/acpi/call").exists() {
+                crate::log_info!(
+                    "PLATFORM_PROBE",
+                    "Platform identified: Linux Uniwill INOU EC transport (ECRR/ECRW)"
+                );
+                return PlatformChannelKind::LinuxInouEcrr;
+            }
+        }
+
         PlatformChannelKind::Unknown
     })
 }
 
-/// Returns true if this platform is a Tongfang architecture (either kernel driver or driverless WMI)
+/// Returns true if this platform is a Tongfang architecture (kernel driver, WMI, or Linux INOU)
 pub fn is_tongfang_family() -> bool {
     matches!(
         get_platform_channel(),
-        PlatformChannelKind::TongfangAcpiKernel | PlatformChannelKind::LegacyTongfangMulong
+        PlatformChannelKind::TongfangAcpiKernel
+            | PlatformChannelKind::LegacyTongfangMulong
+            | PlatformChannelKind::LinuxInouEcrr
     )
 }
 
@@ -138,6 +154,9 @@ pub fn needs_acpi_kernel_driver() -> bool {
 
 /// Returns true if this platform supports physical chassis key event broadcasts (AcpiTest_EventULong)
 pub fn has_acpi_physical_key_events() -> bool {
+    if cfg!(not(windows)) {
+        return false;
+    }
     is_tongfang_family()
 }
 
@@ -163,6 +182,10 @@ pub fn is_ultrabook() -> bool {
 pub fn is_legacy_pascal_turing_tongfang() -> bool {
     static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CACHE.get_or_init(|| {
+        if cfg!(not(windows)) {
+            // UEFI NVRAM generation detection is a Windows-only concept.
+            return false;
+        }
         if is_ultrabook() {
             return false;
         }

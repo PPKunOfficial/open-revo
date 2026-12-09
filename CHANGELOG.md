@@ -8,7 +8,7 @@
 ## [Unreleased] - 待发布
 
 ### ✨ 新增 (Added)
-- 
+- Linux 预览版：`openrevo-core` 跨平台编译、`openrevo-ec-daemon`（`\_SB.INOU.ECRR/ECRW`）、Linux 显示器/电池/进程/开关平台层，以及 Tauri 主界面在 Linux 上的运行支持（详见 `docs/LINUX.md`）。
 
 ### ⚡ 优化 (Changed)
 - 
